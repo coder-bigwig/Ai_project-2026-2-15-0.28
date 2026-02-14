@@ -293,6 +293,37 @@ function TeacherUserManagement({ username }) {
         }
     };
 
+    const handleBatchDeleteByClass = async () => {
+        if (!classFilter) {
+            alert('请先选择班级');
+            return;
+        }
+
+        if (!window.confirm(`确定批量删除班级 ${classFilter} 下的全部学生吗？`)) {
+            return;
+        }
+
+        try {
+            const res = await axios.delete(`${API_BASE_URL}/api/admin/students`, {
+                params: {
+                    teacher_username: username,
+                    class_name: classFilter
+                }
+            });
+            await loadStudents({
+                targetPage: 1,
+                targetKeyword: keyword,
+                targetClass: classFilter,
+                targetAdmissionYear: admissionYearFilter
+            });
+            await loadAdmissionYears();
+            alert(`批量删除成功，删除 ${res.data?.deleted_count || 0} 名学生`);
+        } catch (error) {
+            console.error('批量删除学生失败:', error);
+            alert(error.response?.data?.detail || '批量删除学生失败');
+        }
+    };
+
     return (
         <div className="user-management">
             <div className="user-management-toolbar">
@@ -334,6 +365,13 @@ function TeacherUserManagement({ username }) {
                         <option key={item.value} value={item.value}>{item.label}</option>
                     ))}
                 </select>
+                <button
+                    className="danger-btn"
+                    disabled={!classFilter || loading}
+                    onClick={handleBatchDeleteByClass}
+                >
+                    删除当前班级学生
+                </button>
                 <button onClick={handleSearch}>搜索</button>
                 <button onClick={handleResetSearch}>重置</button>
             </div>

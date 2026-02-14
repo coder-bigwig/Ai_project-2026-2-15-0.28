@@ -30,6 +30,8 @@ const TEXT = {
     inProgressCountPrefix: '\u8fdb\u884c\u4e2d\uff1a',
     completedCountPrefix: '\u5df2\u5b8c\u6210\uff1a',
     noDescription: '\u6682\u65e0\u63cf\u8ff0',
+    teacherPrefix: '\u6388\u8bfe\u8001\u5e08\uff1a',
+    unknownTeacher: '\u672a\u77e5',
     openExperiment: '\u6253\u5f00\u5b9e\u9a8c',
     uploadPdf: '\u5b9e\u9a8c\u62a5\u544a PDF\uff08\u53ef\u9009\uff09',
     submitHomework: '\u63d0\u4ea4\u4f5c\u4e1a',
@@ -168,6 +170,11 @@ function getCourseIconMeta(course) {
     return { label: 'LAB', themeClass: 'theme-generic' };
 }
 
+function getTeacherName(course) {
+    const teacherName = String(course?.created_by || '').trim();
+    return teacherName || TEXT.unknownTeacher;
+}
+
 function StudentCourseList({ username }) {
     const navigate = useNavigate();
     const [coursesWithStatus, setCoursesWithStatus] = useState([]);
@@ -220,6 +227,7 @@ function StudentCourseList({ username }) {
                     courseId: rawCourseId,
                     courseName,
                     description: String(course.description || '').trim(),
+                    teacherName: getTeacherName(course),
                     tags: [],
                     experiments: [],
                 });
@@ -238,6 +246,10 @@ function StudentCourseList({ username }) {
             const description = String(course.description || '').trim();
             if (!group.description && description) {
                 group.description = description;
+            }
+
+            if (group.teacherName === TEXT.unknownTeacher) {
+                group.teacherName = getTeacherName(course);
             }
         });
 
@@ -482,6 +494,7 @@ function StudentCourseList({ username }) {
 
                                                 <h3>{courseGroup.courseName}</h3>
                                                 <p className="lab-course-desc">{courseGroup.description || TEXT.noDescription}</p>
+                                                <p className="lab-course-teacher">{`${TEXT.teacherPrefix}${courseGroup.teacherName}`}</p>
 
                                                 <div className="lab-chip-row">
                                                     {(courseGroup.tags || []).map((tag) => (
@@ -536,6 +549,7 @@ function StudentCourseList({ username }) {
                                                         </div>
 
                                                         <p className="lab-course-desc">{item.course.description || TEXT.noDescription}</p>
+                                                        <p className="lab-course-teacher">{`${TEXT.teacherPrefix}${getTeacherName(item.course)}`}</p>
 
                                                         <div className="lab-chip-row">
                                                             {(item.course.tags || []).map((tag) => (

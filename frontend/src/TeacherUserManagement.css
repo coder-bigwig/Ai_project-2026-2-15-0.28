@@ -75,6 +75,19 @@
     min-width: 180px;
 }
 
+.user-filters .danger-btn {
+    background: #f56c6c;
+}
+
+.user-filters .danger-btn:hover {
+    background: #f78989;
+}
+
+.user-filters .danger-btn:disabled {
+    background: #fbc4c4;
+    cursor: not-allowed;
+}
+
 .user-table-wrap {
     border: 1px solid #ebeef5;
     border-radius: 6px;

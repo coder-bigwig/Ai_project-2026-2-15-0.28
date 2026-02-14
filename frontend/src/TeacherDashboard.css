@@ -736,6 +736,59 @@
   width: auto;
 }
 
+.publish-scope-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.publish-scope-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #405567;
+  margin-bottom: 0;
+}
+
+.publish-scope-row input {
+  width: auto;
+}
+
+.publish-target-loading,
+.publish-target-empty {
+  border: 1px dashed #cfdeea;
+  background: #f7fbff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #62778d;
+  font-size: 13px;
+}
+
+.publish-target-list {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #d7e2ee;
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.publish-target-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0;
+  font-size: 13px;
+  color: #3e5468;
+}
+
+.publish-target-list input {
+  width: auto;
+}
+
 .teacher-lab-upload-list {
   list-style: none;
   margin: 8px 0 0;

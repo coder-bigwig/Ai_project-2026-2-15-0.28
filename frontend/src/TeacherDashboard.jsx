@@ -18,16 +18,16 @@ const LEGACY_JUPYTERHUB_URL = `${window.location.protocol}//${window.location.ho
 
 const TABS = [
   { key: 'courses', label: '课程库', tip: '课程与实验管理', Icon: CourseTabIcon },
-  { key: 'progress', label: '学生进度', tip: '查看完成情况', Icon: ProgressTabIcon },
-  { key: 'review', label: '提交审阅', tip: '批改学生作业', Icon: ReviewTabIcon },
-  { key: 'users', label: '用户管理', tip: '班级和学生', Icon: UserTabIcon },
-  { key: 'resources', label: '资源文件', tip: '平台资源管理', Icon: ResourceTabIcon },
+  { key: 'progress', label: '瀛︾敓杩涘害', tip: '鏌ョ湅瀹屾垚鎯呭喌', Icon: ProgressTabIcon },
+  { key: 'review', label: '鎻愪氦瀹￠槄', tip: '鎵规敼瀛︾敓浣滀笟', Icon: ReviewTabIcon },
+  { key: 'users', label: '用户管理', tip: '班级和学生管理', Icon: UserTabIcon },
+  { key: 'resources', label: '璧勬簮鏂囦欢', tip: '骞冲彴璧勬簮绠＄悊', Icon: ResourceTabIcon },
   { key: 'ai', label: 'AI功能', tip: '模型与密钥配置', Icon: AITabIcon },
 ];
 
 const ADMIN_TAB = {
   key: 'admin-resource',
-  label: '资源监控',
+  label: '璧勬簮鐩戞帶',
   tip: '容器配额与日志',
   Icon: AdminControlTabIcon,
 };
@@ -48,9 +48,9 @@ function formatDateTime(v) {
 
 function progressStatusKey(status) {
   const v = String(status || '').toLowerCase();
-  if (v.includes('评分') || v.includes('graded')) return 'graded';
-  if (v.includes('提交') || v.includes('submit')) return 'submitted';
-  if (v.includes('进行') || v.includes('progress')) return 'in-progress';
+  if (v.includes('璇勫垎') || v.includes('graded')) return 'graded';
+  if (v.includes('鎻愪氦') || v.includes('submit')) return 'submitted';
+  if (v.includes('杩涜') || v.includes('progress')) return 'in-progress';
   return 'not-started';
 }
 
@@ -71,13 +71,33 @@ function parseTags(v) {
     .filter(Boolean);
 }
 
+function normalizeStringArray(values) {
+  if (!Array.isArray(values)) return [];
+  const seen = new Set();
+  const result = [];
+  values.forEach((item) => {
+    const normalized = String(item || '').trim();
+    const key = normalized.toLowerCase();
+    if (!normalized || seen.has(key)) return;
+    seen.add(key);
+    result.push(normalized);
+  });
+  return result;
+}
+
+function normalizePublishScope(value) {
+  const normalized = String(value || '').trim().toLowerCase();
+  if (normalized === 'class' || normalized === 'student') return normalized;
+  return 'all';
+}
+
 function courseIconMeta(item) {
   const text = `${item?.name || ''} ${item?.title || ''} ${item?.description || ''} ${(item?.tags || []).join(' ')}`.toLowerCase();
-  if (text.includes('vision') || text.includes('自动驾驶') || text.includes('视觉')) return { label: 'CV', cls: 'theme-vision' };
+  if (text.includes('vision') || text.includes('鑷姩椹鹃┒') || text.includes('瑙嗚')) return { label: 'CV', cls: 'theme-vision' };
   if (text.includes('matplotlib') || text.includes('可视化') || text.includes('图表')) return { label: 'PLT', cls: 'theme-plot' };
   if (text.includes('pandas')) return { label: 'PD', cls: 'theme-pandas' };
   if (text.includes('numpy')) return { label: 'NP', cls: 'theme-numpy' };
-  if (text.includes('machine learning') || text.includes('scikit') || text.includes('机器学习')) return { label: 'ML', cls: 'theme-ml' };
+  if (text.includes('machine learning') || text.includes('scikit') || text.includes('鏈哄櫒瀛︿範')) return { label: 'ML', cls: 'theme-ml' };
   if (text.includes('python')) return { label: 'PY', cls: 'theme-python' };
   return { label: 'LAB', cls: 'theme-generic' };
 }
@@ -88,7 +108,7 @@ function resolveCourseName(item) {
   const path = String(item?.notebook_path || '').trim();
   const first = path.split('/').filter(Boolean)[0] || '';
   if (first && first.toLowerCase() !== 'course') return first;
-  return 'Python程序设计';
+  return 'Python绋嬪簭璁捐';
 }
 
 function normalizeTeacherCourses(items) {
@@ -199,7 +219,7 @@ function TeacherDashboard({ username, userRole }) {
       setProgress(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
       console.error('loadProgress failed', error);
-      alert(getErrorMessage(error, '加载学生进度失败'));
+      alert(getErrorMessage(error, '鍔犺浇瀛︾敓杩涘害澶辫触'));
       setProgress([]);
     } finally {
       setLoadingProgress(false);
@@ -229,7 +249,7 @@ function TeacherDashboard({ username, userRole }) {
       setSubmissions(lists.flat());
     } catch (error) {
       console.error('loadSubmissions failed', error);
-      alert(getErrorMessage(error, '加载提交记录失败'));
+      alert(getErrorMessage(error, '鍔犺浇鎻愪氦璁板綍澶辫触'));
       setSubmissions([]);
     } finally {
       setLoadingSubmissions(false);
@@ -250,11 +270,11 @@ function TeacherDashboard({ username, userRole }) {
       await axios.post(`${API_BASE_URL}/api/teacher/grade/${submissionId}`, null, {
         params: { score, comment, teacher_username: username },
       });
-      alert('评分成功');
+      alert('璇勫垎鎴愬姛');
       await loadSubmissions();
     } catch (error) {
       console.error('grade failed', error);
-      alert(getErrorMessage(error, '评分失败'));
+      alert(getErrorMessage(error, '璇勫垎澶辫触'));
     }
   };
 
@@ -293,17 +313,17 @@ function TeacherDashboard({ username, userRole }) {
         params: { teacher_username: username, delete_experiments: hasExperiments },
       });
       await loadCourses();
-      alert('课程删除成功');
+      alert('璇剧▼鍒犻櫎鎴愬姛');
     } catch (error) {
       console.error('delete course failed', error);
-      alert(getErrorMessage(error, '删除课程失败'));
+      alert(getErrorMessage(error, '鍒犻櫎璇剧▼澶辫触'));
     }
   };
 
   const handleToggleCoursePublish = async (course) => {
     const total = Number(course?.experiment_count ?? course?.experiments?.length ?? 0);
     if (total <= 0) {
-      alert('课程下暂无实验，无法发布');
+      alert('璇剧▼涓嬫殏鏃犲疄楠岋紝鏃犳硶鍙戝竷');
       return;
     }
 
@@ -316,7 +336,7 @@ function TeacherDashboard({ username, userRole }) {
       alert(currentPublished ? '已取消发布课程' : '课程已发布');
     } catch (error) {
       console.error('toggle course publish failed', error);
-      alert(getErrorMessage(error, '课程发布操作失败'));
+      alert(getErrorMessage(error, '璇剧▼鍙戝竷鎿嶄綔澶辫触'));
     }
   };
 
@@ -328,6 +348,9 @@ function TeacherDashboard({ username, userRole }) {
     tags: parseTags(formData.tags),
     notebook_path: formData.notebook_path,
     published: Boolean(formData.published),
+    publish_scope: normalizePublishScope(formData.publish_scope ?? experiment.publish_scope),
+    target_class_names: normalizeStringArray(formData.target_class_names ?? experiment.target_class_names),
+    target_student_ids: normalizeStringArray(formData.target_student_ids ?? experiment.target_student_ids),
     course_id: course.id,
     course_name: course.name,
     created_by: experiment.created_by || username,
@@ -343,6 +366,9 @@ function TeacherDashboard({ username, userRole }) {
       tags: parseTags(formData.tags),
       notebook_path: formData.notebook_path,
       published: Boolean(formData.published),
+      publish_scope: normalizePublishScope(formData.publish_scope),
+      target_class_names: normalizeStringArray(formData.target_class_names),
+      target_student_ids: normalizeStringArray(formData.target_student_ids),
       course_id: course.id,
       course_name: course.name,
       created_by: username,
@@ -366,7 +392,7 @@ function TeacherDashboard({ username, userRole }) {
         {
           title: experiment.title || '',
           description: experiment.description || '',
-          difficulty: experiment.difficulty || '初级',
+          difficulty: experiment.difficulty || '鍒濈骇',
           tags: Array.isArray(experiment.tags) ? experiment.tags.join(', ') : '',
           notebook_path: experiment.notebook_path || '',
           published: !experiment.published,
@@ -378,7 +404,7 @@ function TeacherDashboard({ username, userRole }) {
       alert(experiment.published ? '已取消发布实验' : '实验已发布');
     } catch (error) {
       console.error('toggle experiment publish failed', error);
-      alert(getErrorMessage(error, '实验发布操作失败'));
+      alert(getErrorMessage(error, '瀹為獙鍙戝竷鎿嶄綔澶辫触'));
     }
   };
 
@@ -387,10 +413,10 @@ function TeacherDashboard({ username, userRole }) {
     try {
       await axios.delete(`${API_BASE_URL}/api/experiments/${experiment.id}`);
       await loadCourses();
-      alert('实验删除成功');
+      alert('瀹為獙鍒犻櫎鎴愬姛');
     } catch (error) {
       console.error('delete experiment failed', error);
-      alert(getErrorMessage(error, '删除实验失败'));
+      alert(getErrorMessage(error, '鍒犻櫎瀹為獙澶辫触'));
     }
   };
 
@@ -455,8 +481,8 @@ function TeacherDashboard({ username, userRole }) {
     <div className="teacher-lab-shell">
       <header className="teacher-lab-topbar">
         <div className="teacher-lab-brand">
-          <h1>福州理工学院AI编程实践教学平台</h1>
-          <p>教师管理端 · AI Programming Practice Teaching Platform</p>
+          <h1>绂忓窞鐞嗗伐瀛﹂櫌AI缂栫▼瀹炶返鏁欏骞冲彴</h1>
+          <p>鏁欏笀绠＄悊绔?路 AI Programming Practice Teaching Platform</p>
         </div>
         <div className="teacher-lab-user">
           <span className="teacher-lab-avatar">{(username || 'T').slice(0, 1).toUpperCase()}</span>
@@ -471,7 +497,7 @@ function TeacherDashboard({ username, userRole }) {
 
       <div className="teacher-lab-layout">
         <aside className="teacher-lab-sidebar">
-          <div className="teacher-lab-sidebar-title">模块</div>
+          <div className="teacher-lab-sidebar-title">妯″潡</div>
           {tabs.map((tab) => (
             <button
               key={tab.key}
@@ -486,7 +512,7 @@ function TeacherDashboard({ username, userRole }) {
         </aside>
 
         <section className="teacher-lab-content">
-          <div className="teacher-lab-breadcrumb">教师端 / <strong>{currentTab.label}</strong></div>
+          <div className="teacher-lab-breadcrumb">鏁欏笀绔?/ <strong>{currentTab.label}</strong></div>
 
           {activeTab === 'courses' ? (
             <>
@@ -500,7 +526,7 @@ function TeacherDashboard({ username, userRole }) {
                   setEditingCourse(null);
                   setShowCourseEditor(true);
                 }}>
-                  + 创建课程
+                  + 鍒涘缓璇剧▼
                 </button>
               </div>
 
@@ -578,6 +604,7 @@ function TeacherDashboard({ username, userRole }) {
 
       {showExperimentEditor && targetCourse ? (
         <ExperimentEditorModal
+          username={username}
           course={targetCourse}
           initialExperiment={editingExperiment}
           onClose={() => {
@@ -807,7 +834,7 @@ function ProgressPanel({ progress, loading, courseMap }) {
     graded: '已评分',
   };
 
-  if (loading) return <div className="teacher-lab-loading">正在加载学生进度...</div>;
+  if (loading) return <div className="teacher-lab-loading">姝ｅ湪鍔犺浇瀛︾敓杩涘害...</div>;
 
   return (
     <div className="teacher-lab-section teacher-lab-progress">
@@ -835,14 +862,14 @@ function ProgressPanel({ progress, loading, courseMap }) {
               <th>实验</th>
               <th>状态</th>
               <th>开始时间</th>
-              <th>提交时间</th>
-              <th>分数</th>
+              <th>鎻愪氦鏃堕棿</th>
+              <th>鍒嗘暟</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan="6" className="teacher-lab-empty-row">当前筛选条件下暂无数据</td>
+                <td colSpan="6" className="teacher-lab-empty-row">褰撳墠绛涢€夋潯浠朵笅鏆傛棤鏁版嵁</td>
               </tr>
             ) : (
               rows.map((item, index) => {
@@ -881,15 +908,15 @@ function CourseEditorModal({ initialCourse, onClose, onCreate, onUpdate }) {
     try {
       if (isEdit) {
         await onUpdate(initialCourse, formData);
-        alert('课程更新成功');
+        alert('璇剧▼鏇存柊鎴愬姛');
       } else {
         await onCreate(formData);
-        alert('课程创建成功');
+        alert('璇剧▼鍒涘缓鎴愬姛');
       }
       onClose();
     } catch (error) {
       console.error('save course failed', error);
-      alert(getErrorMessage(error, isEdit ? '更新课程失败' : '创建课程失败'));
+      alert(getErrorMessage(error, isEdit ? '鏇存柊璇剧▼澶辫触' : '鍒涘缓璇剧▼澶辫触'));
     } finally {
       setSaving(false);
     }
@@ -898,21 +925,21 @@ function CourseEditorModal({ initialCourse, onClose, onCreate, onUpdate }) {
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-content" onClick={(event) => event.stopPropagation()}>
-        <h2>{isEdit ? '编辑课程' : '创建课程'}</h2>
+        <h2>{isEdit ? '缂栬緫璇剧▼' : '鍒涘缓璇剧▼'}</h2>
         <form onSubmit={submit}>
           <div className="form-group">
-            <label htmlFor="course-name">课程名称</label>
+            <label htmlFor="course-name">璇剧▼鍚嶇О</label>
             <input
               id="course-name"
               type="text"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              placeholder="例如：Python程序设计"
+              placeholder="渚嬪锛歅ython绋嬪簭璁捐"
               required
             />
           </div>
           <div className="form-group">
-            <label htmlFor="course-description">课程简介（可选）</label>
+            <label htmlFor="course-description">璇剧▼绠€浠嬶紙鍙€夛級</label>
             <textarea
               id="course-description"
               value={formData.description}
@@ -930,7 +957,7 @@ function CourseEditorModal({ initialCourse, onClose, onCreate, onUpdate }) {
   );
 }
 
-function ExperimentEditorModal({ course, initialExperiment, onClose, onCreate, onUpdate }) {
+function ExperimentEditorModal({ username, course, initialExperiment, onClose, onCreate, onUpdate }) {
   const isEdit = Boolean(initialExperiment);
   const [formData, setFormData] = useState(() => ({
     title: initialExperiment?.title || '',
@@ -939,9 +966,55 @@ function ExperimentEditorModal({ course, initialExperiment, onClose, onCreate, o
     tags: Array.isArray(initialExperiment?.tags) ? initialExperiment.tags.join(', ') : '',
     notebook_path: initialExperiment?.notebook_path || '',
     published: initialExperiment ? Boolean(initialExperiment?.published) : true,
+    publish_scope: normalizePublishScope(initialExperiment?.publish_scope),
+    target_class_names: normalizeStringArray(initialExperiment?.target_class_names),
+    target_student_ids: normalizeStringArray(initialExperiment?.target_student_ids),
   }));
+  const [targets, setTargets] = useState({ classes: [], students: [] });
+  const [loadingTargets, setLoadingTargets] = useState(false);
+  const [studentKeyword, setStudentKeyword] = useState('');
   const [files, setFiles] = useState([]);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadTargets = async () => {
+      if (!username) return;
+      setLoadingTargets(true);
+      try {
+        const res = await axios.get(`${API_BASE_URL}/api/teacher/publish-targets`, {
+          params: { teacher_username: username },
+        });
+        if (cancelled) return;
+        setTargets({
+          classes: Array.isArray(res.data?.classes) ? res.data.classes : [],
+          students: Array.isArray(res.data?.students) ? res.data.students : [],
+        });
+      } catch (error) {
+        if (!cancelled) setTargets({ classes: [], students: [] });
+      } finally {
+        if (!cancelled) setLoadingTargets(false);
+      }
+    };
+
+    loadTargets();
+    return () => {
+      cancelled = true;
+    };
+  }, [username]);
+
+  const classes = Array.isArray(targets?.classes) ? targets.classes : [];
+  const filteredStudents = useMemo(() => {
+    const students = Array.isArray(targets?.students) ? targets.students : [];
+    const needle = String(studentKeyword || '').trim().toLowerCase();
+    if (!needle) return students;
+    return students.filter((item) => {
+      const sid = String(item?.student_id || '').toLowerCase();
+      const realName = String(item?.real_name || '').toLowerCase();
+      const className = String(item?.class_name || '').toLowerCase();
+      return sid.includes(needle) || realName.includes(needle) || className.includes(needle);
+    });
+  }, [targets?.students, studentKeyword]);
 
   const onFileChange = (event) => {
     const next = Array.from(event.target.files || []);
@@ -954,9 +1027,41 @@ function ExperimentEditorModal({ course, initialExperiment, onClose, onCreate, o
 
   const removeFile = (idx) => setFiles((prev) => prev.filter((_, i) => i !== idx));
 
+  const toggleClass = (name) => {
+    const normalizedName = String(name || '').trim();
+    if (!normalizedName) return;
+    setFormData((prev) => ({
+      ...prev,
+      target_class_names: prev.target_class_names.includes(normalizedName)
+        ? prev.target_class_names.filter((item) => item !== normalizedName)
+        : [...prev.target_class_names, normalizedName],
+    }));
+  };
+
+  const toggleStudent = (studentId) => {
+    const normalizedStudentId = String(studentId || '').trim();
+    if (!normalizedStudentId) return;
+    setFormData((prev) => ({
+      ...prev,
+      target_student_ids: prev.target_student_ids.includes(normalizedStudentId)
+        ? prev.target_student_ids.filter((item) => item !== normalizedStudentId)
+        : [...prev.target_student_ids, normalizedStudentId],
+    }));
+  };
+
   const submit = async (event) => {
     event.preventDefault();
     if (saving) return;
+
+    if (formData.published && formData.publish_scope === 'class' && formData.target_class_names.length === 0) {
+      alert('请选择至少一个班级');
+      return;
+    }
+    if (formData.published && formData.publish_scope === 'student' && formData.target_student_ids.length === 0) {
+      alert('请选择至少一个学生');
+      return;
+    }
+
     setSaving(true);
     try {
       const experiment = isEdit
@@ -1039,12 +1144,85 @@ function ExperimentEditorModal({ course, initialExperiment, onClose, onCreate, o
               </ul>
             ) : null}
           </div>
+
           <div className="form-group checkbox">
             <label htmlFor="experiment-published">
               <input id="experiment-published" type="checkbox" checked={formData.published} onChange={(e) => setFormData({ ...formData, published: e.target.checked })} />
               保存后立即发布
             </label>
           </div>
+
+          {formData.published ? (
+            <>
+              <div className="form-group">
+                <label>发布范围</label>
+                <div className="publish-scope-row">
+                  <label><input type="radio" name="edit-publish-scope" checked={formData.publish_scope === 'all'} onChange={() => setFormData({ ...formData, publish_scope: 'all', target_class_names: [], target_student_ids: [] })} /> 全部学生</label>
+                  <label><input type="radio" name="edit-publish-scope" checked={formData.publish_scope === 'class'} onChange={() => setFormData({ ...formData, publish_scope: 'class', target_student_ids: [] })} /> 指定班级</label>
+                  <label><input type="radio" name="edit-publish-scope" checked={formData.publish_scope === 'student'} onChange={() => setFormData({ ...formData, publish_scope: 'student', target_class_names: [] })} /> 指定学生</label>
+                </div>
+              </div>
+
+              {formData.publish_scope === 'class' ? (
+                <div className="form-group">
+                  <label>{`选择班级（已选 ${formData.target_class_names.length}）`}</label>
+                  {loadingTargets ? (
+                    <div className="publish-target-loading">正在加载班级列表...</div>
+                  ) : (
+                    <div className="publish-target-list">
+                      {classes.length === 0 ? (
+                        <div className="publish-target-empty">暂无可选班级</div>
+                      ) : (
+                        classes.map((item) => {
+                          const name = String(item?.name || '').trim();
+                          return (
+                            <label key={item?.id || name}>
+                              <input type="checkbox" checked={formData.target_class_names.includes(name)} onChange={() => toggleClass(name)} />
+                              <span>{name}</span>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              {formData.publish_scope === 'student' ? (
+                <div className="form-group">
+                  <label>{`选择学生（已选 ${formData.target_student_ids.length}）`}</label>
+                  <input
+                    type="text"
+                    value={studentKeyword}
+                    onChange={(event) => setStudentKeyword(event.target.value)}
+                    placeholder="按学号/姓名/班级搜索"
+                  />
+                  {loadingTargets ? (
+                    <div className="publish-target-loading">正在加载学生列表...</div>
+                  ) : (
+                    <div className="publish-target-list">
+                      {filteredStudents.length === 0 ? (
+                        <div className="publish-target-empty">暂无匹配学生</div>
+                      ) : (
+                        filteredStudents.map((item) => {
+                          const studentId = String(item?.student_id || '').trim();
+                          const realName = String(item?.real_name || '').trim();
+                          const className = String(item?.class_name || '').trim();
+                          return (
+                            <label key={studentId}>
+                              <input type="checkbox" checked={formData.target_student_ids.includes(studentId)} onChange={() => toggleStudent(studentId)} />
+                              <span>{`${studentId}${realName ? ` · ${realName}` : ''}${className ? ` · ${className}` : ''}`}</span>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
           <div className="form-actions">
             <button type="button" onClick={onClose} disabled={saving}>取消</button>
             <button type="submit" disabled={saving}>{saving ? '处理中...' : (isEdit ? '保存修改' : '创建实验')}</button>
@@ -1123,3 +1301,4 @@ function AdminControlTabIcon() {
 }
 
 export default TeacherDashboard;
+

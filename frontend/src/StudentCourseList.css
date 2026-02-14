@@ -342,6 +342,12 @@
     min-height: 66px;
 }
 
+.lab-course-teacher {
+    margin: -2px 0 0;
+    font-size: 13px;
+    color: #4f7191;
+}
+
 .lab-chip-row {
     display: flex;
     flex-wrap: wrap;

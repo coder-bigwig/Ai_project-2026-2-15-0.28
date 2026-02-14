@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse, PlainTextResponse
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Tuple
+from typing import List, Optional, Dict, Tuple, Set
 from datetime import datetime, timezone
 from enum import Enum
 from copy import deepcopy
@@ -402,6 +402,12 @@ class ExperimentStatus(str, Enum):
     SUBMITTED = "已提交"
     GRADED = "已评分"
 
+
+class PublishScope(str, Enum):
+    ALL = "all"
+    CLASS = "class"
+    STUDENT = "student"
+
 class Experiment(BaseModel):
     id: str = None
     course_id: Optional[str] = None
@@ -416,6 +422,9 @@ class Experiment(BaseModel):
     created_at: datetime = None
     created_by: str
     published: bool = True  # 是否发布给学生
+    publish_scope: PublishScope = PublishScope.ALL
+    target_class_names: List[str] = Field(default_factory=list)
+    target_student_ids: List[str] = Field(default_factory=list)
     
     class Config:
         json_encoders = {
@@ -491,6 +500,7 @@ class StudentRecord(BaseModel):
     organization: str
     phone: str
     role: str = "student"
+    created_by: str = ""
     password_hash: str
     created_at: datetime
     updated_at: datetime
@@ -1119,10 +1129,109 @@ def _ensure_teacher(teacher_username: str):
         raise HTTPException(status_code=403, detail="权限不足")
 
 
+def _is_admin_user(username: str) -> bool:
+    return is_admin(_normalize_text(username))
+
+
+def _list_accessible_classes(teacher_username: str) -> List[ClassRecord]:
+    normalized_teacher = _normalize_text(teacher_username)
+    if _is_admin_user(normalized_teacher):
+        return list(classes_db.values())
+    return [
+        item
+        for item in classes_db.values()
+        if _normalize_text(item.created_by) == normalized_teacher
+    ]
+
+
+def _student_owner_username(record: StudentRecord) -> str:
+    normalized_owner = _normalize_text(record.created_by)
+    if normalized_owner:
+        return normalized_owner
+
+    matched_class_owners = {
+        _normalize_text(item.created_by)
+        for item in classes_db.values()
+        if item.name == record.class_name and _normalize_text(item.created_by)
+    }
+    if len(matched_class_owners) == 1:
+        return next(iter(matched_class_owners))
+    return ""
+
+
+def _student_visible_to_teacher(record: StudentRecord, teacher_username: str) -> bool:
+    normalized_teacher = _normalize_text(teacher_username)
+    if _is_admin_user(normalized_teacher):
+        return True
+    return _student_owner_username(record) == normalized_teacher
+
+
 def _ensure_student(student_id: str):
     normalized_student_id = _normalize_text(student_id)
     if not normalized_student_id or normalized_student_id not in students_db:
         raise HTTPException(status_code=404, detail="学生不存在")
+
+
+def _normalize_publish_scope(value: Optional[str]) -> PublishScope:
+    raw = _normalize_text(value).lower()
+    if raw == PublishScope.CLASS.value:
+        return PublishScope.CLASS
+    if raw == PublishScope.STUDENT.value:
+        return PublishScope.STUDENT
+    return PublishScope.ALL
+
+
+def _normalize_experiment_publish_targets(record: Experiment):
+    record.publish_scope = _normalize_publish_scope(getattr(record, "publish_scope", PublishScope.ALL.value))
+
+    normalized_classes: List[str] = []
+    class_seen: Set[str] = set()
+    for item in list(getattr(record, "target_class_names", []) or []):
+        normalized = _normalize_text(item)
+        key = normalized.lower()
+        if not normalized or key in class_seen:
+            continue
+        class_seen.add(key)
+        normalized_classes.append(normalized)
+    record.target_class_names = normalized_classes
+
+    normalized_students: List[str] = []
+    student_seen: Set[str] = set()
+    for item in list(getattr(record, "target_student_ids", []) or []):
+        normalized = _normalize_text(item)
+        key = normalized.lower()
+        if not normalized or key in student_seen:
+            continue
+        student_seen.add(key)
+        normalized_students.append(normalized)
+    record.target_student_ids = normalized_students
+
+    if record.publish_scope == PublishScope.ALL:
+        record.target_class_names = []
+        record.target_student_ids = []
+    elif record.publish_scope == PublishScope.CLASS:
+        record.target_student_ids = []
+    elif record.publish_scope == PublishScope.STUDENT:
+        record.target_class_names = []
+
+
+def _is_experiment_visible_to_student(record: Experiment, student: StudentRecord) -> bool:
+    if not record.published:
+        return False
+
+    _normalize_experiment_publish_targets(record)
+    if record.publish_scope == PublishScope.ALL:
+        return True
+
+    if record.publish_scope == PublishScope.CLASS:
+        normalized_targets = {_normalize_text(name) for name in (record.target_class_names or []) if _normalize_text(name)}
+        return _normalize_text(student.class_name) in normalized_targets
+
+    if record.publish_scope == PublishScope.STUDENT:
+        normalized_targets = {_normalize_text(item) for item in (record.target_student_ids or []) if _normalize_text(item)}
+        return _normalize_text(student.student_id) in normalized_targets
+
+    return False
 
 
 def _is_known_user(username: str) -> bool:
@@ -1331,6 +1440,8 @@ def _load_user_registry():
             record = StudentRecord(**item)
             if not record.admission_year:
                 record.admission_year = _infer_admission_year(record.student_id)
+            if not _normalize_text(record.created_by):
+                record.created_by = _student_owner_username(record)
             students_db[record.student_id] = record
         except Exception as exc:
             print(f"Invalid student record skipped: {exc}")
@@ -2203,7 +2314,7 @@ async def get_jupyterhub_auto_login_url(username: str):
 @app.get("/api/admin/classes", response_model=List[ClassRecord])
 async def list_admin_classes(teacher_username: str):
     _ensure_teacher(teacher_username)
-    return sorted(classes_db.values(), key=lambda item: item.name)
+    return sorted(_list_accessible_classes(teacher_username), key=lambda item: item.name)
 
 
 @app.get("/api/admin/classes/template")
@@ -2233,6 +2344,7 @@ async def download_class_template(teacher_username: str, format: str = "xlsx"):
 @app.post("/api/admin/classes/import")
 async def import_admin_classes(teacher_username: str, file: UploadFile = File(...)):
     _ensure_teacher(teacher_username)
+    normalized_teacher = _normalize_text(teacher_username)
     if not file.filename:
         raise HTTPException(status_code=400, detail="文件名不能为空")
 
@@ -2240,7 +2352,7 @@ async def import_admin_classes(teacher_username: str, file: UploadFile = File(..
     parsed_rows = _parse_class_import_rows(file.filename, file_content)
     now = datetime.now()
 
-    existing_class_names = {item.name for item in classes_db.values()}
+    existing_class_names = {item.name for item in _list_accessible_classes(normalized_teacher)}
     file_class_names = set()
     success_classes: List[ClassRecord] = []
     errors = []
@@ -2276,7 +2388,7 @@ async def import_admin_classes(teacher_username: str, file: UploadFile = File(..
             ClassRecord(
                 id=str(uuid.uuid4()),
                 name=merged_class_name,
-                created_by=teacher_username,
+                created_by=normalized_teacher,
                 created_at=now,
             )
         )
@@ -2287,7 +2399,7 @@ async def import_admin_classes(teacher_username: str, file: UploadFile = File(..
     if success_classes:
         _save_user_registry()
     _append_operation_log(
-        operator=teacher_username,
+        operator=normalized_teacher,
         action="classes.import",
         target="classes",
         detail=f"success={len(success_classes)}, skipped={skipped_count}, failed={len(errors) - skipped_count}",
@@ -2306,22 +2418,23 @@ async def import_admin_classes(teacher_username: str, file: UploadFile = File(..
 @app.post("/api/admin/classes", response_model=ClassRecord)
 async def create_admin_class(payload: ClassCreateRequest):
     _ensure_teacher(payload.teacher_username)
+    normalized_teacher = _normalize_text(payload.teacher_username)
     class_name = _normalize_text(payload.name)
     if not class_name:
         raise HTTPException(status_code=400, detail="班级名称不能为空")
-    if any(item.name == class_name for item in classes_db.values()):
+    if any(item.name == class_name for item in _list_accessible_classes(normalized_teacher)):
         raise HTTPException(status_code=400, detail="班级已存在")
 
     record = ClassRecord(
         id=str(uuid.uuid4()),
         name=class_name,
-        created_by=payload.teacher_username,
+        created_by=normalized_teacher,
         created_at=datetime.now(),
     )
     classes_db[record.id] = record
     _save_user_registry()
     _append_operation_log(
-        operator=payload.teacher_username,
+        operator=normalized_teacher,
         action="classes.create",
         target=class_name,
         detail=f"class_id={record.id}",
@@ -2332,17 +2445,26 @@ async def create_admin_class(payload: ClassCreateRequest):
 @app.delete("/api/admin/classes/{class_id}")
 async def delete_admin_class(class_id: str, teacher_username: str):
     _ensure_teacher(teacher_username)
+    normalized_teacher = _normalize_text(teacher_username)
     if class_id not in classes_db:
         raise HTTPException(status_code=404, detail="班级不存在")
 
-    class_name = classes_db[class_id].name
-    if any(item.class_name == class_name for item in students_db.values()):
+    class_record = classes_db[class_id]
+    class_owner = _normalize_text(class_record.created_by)
+    if not _is_admin_user(normalized_teacher) and class_owner != normalized_teacher:
+        raise HTTPException(status_code=403, detail="不能删除其他教师创建的班级")
+
+    class_name = class_record.name
+    if any(
+        item.class_name == class_name and _student_owner_username(item) == class_owner
+        for item in students_db.values()
+    ):
         raise HTTPException(status_code=409, detail="班级已被学生使用，无法删除")
 
     del classes_db[class_id]
     _save_user_registry()
     _append_operation_log(
-        operator=teacher_username,
+        operator=normalized_teacher,
         action="classes.delete",
         target=class_name,
         detail=f"class_id={class_id}",
@@ -2377,13 +2499,14 @@ async def download_student_template(teacher_username: str, format: str = "xlsx")
 @app.post("/api/admin/students/import")
 async def import_students(teacher_username: str, file: UploadFile = File(...)):
     _ensure_teacher(teacher_username)
+    normalized_teacher = _normalize_text(teacher_username)
     if not file.filename:
         raise HTTPException(status_code=400, detail="文件名不能为空")
 
     file_content = await file.read()
     parsed_rows = _parse_student_import_rows(file.filename, file_content)
 
-    class_names = {item.name for item in classes_db.values()}
+    class_names = {item.name for item in _list_accessible_classes(normalized_teacher)}
     existing_student_ids = set(students_db.keys())
     file_student_ids = set()
     now = datetime.now()
@@ -2427,6 +2550,7 @@ async def import_students(teacher_username: str, file: UploadFile = File(...)):
                 organization=organization,
                 phone=phone,
                 role="student",
+                created_by=normalized_teacher,
                 password_hash=_hash_password(DEFAULT_PASSWORD),
                 created_at=now,
                 updated_at=now,
@@ -2439,7 +2563,7 @@ async def import_students(teacher_username: str, file: UploadFile = File(...)):
     if success_students:
         _save_user_registry()
     _append_operation_log(
-        operator=teacher_username,
+        operator=normalized_teacher,
         action="students.import",
         target="students",
         detail=f"success={len(success_students)}, skipped={skipped_count}, failed={len(errors) - skipped_count}",
@@ -2465,13 +2589,14 @@ async def list_admin_students(
     page_size: int = 20,
 ):
     _ensure_teacher(teacher_username)
+    normalized_teacher = _normalize_text(teacher_username)
     page = max(page, 1)
     page_size = max(1, min(page_size, 100))
 
     normalized_keyword = _normalize_text(keyword).lower()
     normalized_class_name = _normalize_text(class_name)
     normalized_admission_year = _normalize_admission_year(admission_year)
-    students = list(students_db.values())
+    students = [item for item in students_db.values() if _student_visible_to_teacher(item, normalized_teacher)]
 
     if normalized_keyword:
         students = [
@@ -2519,11 +2644,12 @@ async def list_admin_students(
 @app.get("/api/admin/students/admission-years")
 async def list_admission_year_options(teacher_username: str):
     _ensure_teacher(teacher_username)
+    normalized_teacher = _normalize_text(teacher_username)
     year_set = {year for year in DEFAULT_ADMISSION_YEAR_OPTIONS}
     year_set.update(
         _normalize_admission_year(item.admission_year)
         for item in students_db.values()
-        if _normalize_admission_year(item.admission_year)
+        if _normalize_admission_year(item.admission_year) and _student_visible_to_teacher(item, normalized_teacher)
     )
     years = sorted(year_set)
     return [{"value": year, "label": f"{year}级"} for year in years]
@@ -2532,15 +2658,18 @@ async def list_admission_year_options(teacher_username: str):
 @app.post("/api/admin/students/{student_id}/reset-password")
 async def reset_student_password(student_id: str, teacher_username: str):
     _ensure_teacher(teacher_username)
+    normalized_teacher = _normalize_text(teacher_username)
     if student_id not in students_db:
         raise HTTPException(status_code=404, detail="学生不存在")
 
     student = students_db[student_id]
+    if not _student_visible_to_teacher(student, normalized_teacher):
+        raise HTTPException(status_code=403, detail="不能操作其他教师的学生")
     student.password_hash = _hash_password(DEFAULT_PASSWORD)
     student.updated_at = datetime.now()
     _save_user_registry()
     _append_operation_log(
-        operator=teacher_username,
+        operator=normalized_teacher,
         action="students.reset_password",
         target=student_id,
         detail="密码重置为默认密码",
@@ -2551,18 +2680,56 @@ async def reset_student_password(student_id: str, teacher_username: str):
 @app.delete("/api/admin/students/{student_id}")
 async def delete_student(student_id: str, teacher_username: str):
     _ensure_teacher(teacher_username)
+    normalized_teacher = _normalize_text(teacher_username)
     if student_id not in students_db:
         raise HTTPException(status_code=404, detail="学生不存在")
 
+    if not _student_visible_to_teacher(students_db[student_id], normalized_teacher):
+        raise HTTPException(status_code=403, detail="不能删除其他教师的学生")
     del students_db[student_id]
     _save_user_registry()
     _append_operation_log(
-        operator=teacher_username,
+        operator=normalized_teacher,
         action="students.delete",
         target=student_id,
         detail="删除学生账号",
     )
     return {"message": "学生已删除", "student_id": student_id}
+
+
+@app.delete("/api/admin/students")
+async def batch_delete_students(teacher_username: str, class_name: str = ""):
+    _ensure_teacher(teacher_username)
+    normalized_teacher = _normalize_text(teacher_username)
+    normalized_class_name = _normalize_text(class_name)
+    if not normalized_class_name:
+        raise HTTPException(status_code=400, detail="class_name不能为空")
+
+    target_records = [
+        item
+        for item in students_db.values()
+        if item.class_name == normalized_class_name and _student_visible_to_teacher(item, normalized_teacher)
+    ]
+    target_ids = [item.student_id for item in target_records]
+
+    for student_id in target_ids:
+        del students_db[student_id]
+
+    if target_ids:
+        _save_user_registry()
+
+    _append_operation_log(
+        operator=normalized_teacher,
+        action="students.batch_delete",
+        target=normalized_class_name,
+        detail=f"class_name={normalized_class_name}, deleted={len(target_ids)}",
+    )
+    return {
+        "message": "批量删除完成",
+        "class_name": normalized_class_name,
+        "deleted_count": len(target_ids),
+        "deleted_student_ids": target_ids,
+    }
 
 
 @app.get("/api/admin/resource-control/overview")
@@ -2765,6 +2932,7 @@ async def create_experiment(experiment: Experiment):
     experiment.created_at = datetime.now()
     experiment.course_id = course_record.id
     experiment.course_name = course_record.name
+    _normalize_experiment_publish_targets(experiment)
     experiments_db[experiment.id] = experiment
 
     course_record.updated_at = experiment.created_at
@@ -2781,9 +2949,14 @@ async def list_experiments(
     """获取实验列表（支持筛选）"""
     experiments = list (experiments_db.values())
     
-    # 学生只能看到已发布的实验
-    if username and not is_teacher(username):
-        experiments = [e for e in experiments if e.published]
+    normalized_username = _normalize_text(username)
+    # 学生只能看到自己可见的已发布实验
+    if normalized_username and not (is_teacher(normalized_username) or is_admin(normalized_username)):
+        student = students_db.get(normalized_username)
+        if not student:
+            experiments = []
+        else:
+            experiments = [e for e in experiments if _is_experiment_visible_to_student(e, student)]
     
     if difficulty:
         experiments = [e for e in experiments if e.difficulty == difficulty]
@@ -2830,6 +3003,7 @@ async def update_experiment(experiment_id: str, experiment: Experiment):
 
     experiment.course_id = course_record.id
     experiment.course_name = course_record.name
+    _normalize_experiment_publish_targets(experiment)
     experiments_db[experiment_id] = experiment
     course_record.updated_at = datetime.now()
     _save_course_registry()
@@ -2877,8 +3051,12 @@ async def start_experiment(experiment_id: str, student_id: str):
     student_id = _normalize_text(student_id)
     if not student_id:
         raise HTTPException(status_code=400, detail="student_id不能为空")
+    _ensure_student(student_id)
 
     experiment = experiments_db[experiment_id]
+    student = students_db[student_id]
+    if not _is_experiment_visible_to_student(experiment, student):
+        raise HTTPException(status_code=403, detail="该实验当前未发布给你")
     user_notebook_name = f"{student_id}_{experiment_id[:8]}.ipynb"
     notebook_relpath = f"work/{user_notebook_name}"
 
@@ -3169,17 +3347,18 @@ async def get_student_experiment_detail(student_exp_id: str):
 @app.get("/api/student/courses-with-status")
 async def get_student_courses_with_status(student_id: str):
     """获取学生的课程列表及完成状态"""
-    # 获取所有已发布的课程
-    published_courses = [
-        exp for exp in experiments_db.values()
-        if exp.published
-    ]
+    normalized_student_id = _normalize_text(student_id)
+    _ensure_student(normalized_student_id)
+    student = students_db[normalized_student_id]
+
+    # 获取对该学生可见的课程
+    published_courses = [exp for exp in experiments_db.values() if _is_experiment_visible_to_student(exp, student)]
     
     # 获取该学生的所有实验记录
     student_records = {
         exp.experiment_id: exp
         for exp in student_experiments_db.values()
-        if exp.student_id == student_id
+        if exp.student_id == normalized_student_id
     }
     
     # 组合数据
@@ -3351,6 +3530,38 @@ async def get_teacher_courses(teacher_username: str):
         reverse=True,
     )
     return [_course_to_payload(item) for item in course_items]
+
+
+@app.get("/api/teacher/publish-targets")
+async def get_teacher_publish_targets(teacher_username: str):
+    normalized_teacher = _normalize_text(teacher_username)
+    _ensure_teacher(normalized_teacher)
+
+    classes = sorted(_list_accessible_classes(normalized_teacher), key=lambda item: item.name)
+    students = [
+        item
+        for item in students_db.values()
+        if _student_visible_to_teacher(item, normalized_teacher)
+    ]
+    students.sort(key=lambda item: (item.class_name, item.student_id))
+
+    return {
+        "classes": [
+            {
+                "id": item.id,
+                "name": item.name,
+            }
+            for item in classes
+        ],
+        "students": [
+            {
+                "student_id": item.student_id,
+                "real_name": item.real_name,
+                "class_name": item.class_name,
+            }
+            for item in students
+        ],
+    }
 
 
 @app.post("/api/teacher/courses")

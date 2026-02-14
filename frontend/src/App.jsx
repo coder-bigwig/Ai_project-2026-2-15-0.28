@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import axios from 'axios';
 import TeacherDashboard from './TeacherDashboard';
@@ -8,14 +8,32 @@ import FloatingAIAssistant from './FloatingAIAssistant';
 import './App.css';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || '';
+const REMEMBER_ME_KEY = 'rememberMe';
+const REMEMBERED_USERNAME_KEY = 'rememberedUsername';
+const REMEMBERED_PASSWORD_KEY = 'rememberedPassword';
 
 function App() {
-    const [username, setUsername] = useState(() => localStorage.getItem('username') || '');
-    const [password, setPassword] = useState('');
-    const [rememberMe, setRememberMe] = useState(false);
+    const [rememberMe, setRememberMe] = useState(() => localStorage.getItem(REMEMBER_ME_KEY) === 'true');
+    const [username, setUsername] = useState(() => {
+        const rememberedUsername = localStorage.getItem(REMEMBERED_USERNAME_KEY);
+        if (rememberedUsername) return rememberedUsername;
+        return localStorage.getItem('username') || '';
+    });
+    const [password, setPassword] = useState(() => localStorage.getItem(REMEMBERED_PASSWORD_KEY) || '');
     const [isLoading, setIsLoading] = useState(false);
     const [isLoggedIn, setIsLoggedIn] = useState(() => !!localStorage.getItem('isLoggedIn'));
     const [userRole, setUserRole] = useState(() => localStorage.getItem('userRole') || null);
+
+    useEffect(() => {
+        if (rememberMe) {
+            localStorage.setItem(REMEMBER_ME_KEY, 'true');
+            return;
+        }
+
+        localStorage.setItem(REMEMBER_ME_KEY, 'false');
+        localStorage.removeItem(REMEMBERED_USERNAME_KEY);
+        localStorage.removeItem(REMEMBERED_PASSWORD_KEY);
+    }, [rememberMe]);
 
     const handleLogin = async (e) => {
         e.preventDefault();
@@ -47,6 +65,14 @@ function App() {
 
             if (loginRes.data.organization) localStorage.setItem('organization', loginRes.data.organization);
             else localStorage.removeItem('organization');
+
+            if (rememberMe) {
+                localStorage.setItem(REMEMBERED_USERNAME_KEY, loginRes.data.username);
+                localStorage.setItem(REMEMBERED_PASSWORD_KEY, password);
+            } else {
+                localStorage.removeItem(REMEMBERED_USERNAME_KEY);
+                localStorage.removeItem(REMEMBERED_PASSWORD_KEY);
+            }
 
             setUsername(loginRes.data.username);
             setUserRole(loginRes.data.role);
